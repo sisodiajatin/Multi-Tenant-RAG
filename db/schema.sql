@@ -15,7 +15,9 @@ CREATE TABLE users (
     tenant_id uuid NOT NULL REFERENCES tenants(id),
     email     text NOT NULL,
     roles     text[] NOT NULL DEFAULT '{}',
-    UNIQUE (tenant_id, email)
+    password_hash text,  -- scrypt, see app/auth.py. NULL => cannot log in.
+    UNIQUE (tenant_id, email),
+    UNIQUE (id, tenant_id)
 );
 
 CREATE TABLE documents (
@@ -44,11 +46,14 @@ CREATE INDEX ON chunks USING hnsw (embedding vector_cosine_ops);
 CREATE TABLE audit_log (
     id         bigserial PRIMARY KEY,
     tenant_id  uuid NOT NULL REFERENCES tenants(id),
-    user_id    uuid NOT NULL REFERENCES users(id),
+    user_id    uuid NOT NULL,
+    action     text NOT NULL CHECK (action IN ('search', 'ask')),
     query      text NOT NULL,
     chunk_ids  uuid[] NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (user_id, tenant_id) REFERENCES users(id, tenant_id)
 );
+CREATE INDEX ON audit_log (tenant_id, id DESC);
 
 -- Session context helpers. current_setting(..., true) returns NULL when unset => policies deny.
 CREATE FUNCTION app_tenant() RETURNS uuid LANGUAGE sql STABLE AS
@@ -73,12 +78,19 @@ CREATE POLICY tenant_role_chunks ON chunks
     USING (tenant_id = app_tenant() AND allowed_roles && app_roles())
     WITH CHECK (tenant_id = app_tenant() AND allowed_roles <@ app_roles());
 
-CREATE POLICY tenant_audit ON audit_log
-    USING (tenant_id = app_tenant())
+-- Everyone's queries are recorded; only admins can read them back, and only their own tenant's.
+CREATE POLICY audit_read ON audit_log FOR SELECT
+    USING (tenant_id = app_tenant() AND 'admin' = ANY (app_roles()));
+CREATE POLICY audit_write ON audit_log FOR INSERT
     WITH CHECK (tenant_id = app_tenant());
 
 -- Application role. Audit log is append-only: no UPDATE/DELETE granted.
-CREATE ROLE app LOGIN PASSWORD 'app';  -- dev-only
+-- Roles are shared by every database on the server, so it may already exist.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') THEN
+        CREATE ROLE app LOGIN PASSWORD 'app';  -- dev-only
+    END IF;
+END $$;
 GRANT SELECT ON tenants TO app;
 GRANT SELECT ON users TO app;
 GRANT SELECT, INSERT, DELETE ON documents, chunks TO app;

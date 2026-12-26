@@ -1,13 +1,42 @@
+# Local demo setup. Passwords and the JWT secret are public defaults, so ports are only opened to this computer.
 services:
   db:
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_PASSWORD: postgres  # dev-only
     ports:
-      - "5433:5432"
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+  setup:  # creates the database and demo data once, then exits
+    build: .
+    image: multi-tenant-rag
+    command: python -m app.setup
+    environment:
+      ADMIN_DSN: postgresql://postgres:postgres@db:5432/postgres
+    depends_on:
+      db: {condition: service_healthy}
+
+  app:
+    image: multi-tenant-rag
+    environment:
+      APP_DSN: postgresql://app:app@db:5432/rag  # not a superuser, so row-level security applies
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b-instruct}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      setup: {condition: service_completed_successfully}
 
 volumes:
   pgdata:

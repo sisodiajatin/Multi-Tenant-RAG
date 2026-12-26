@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 import psycopg
 
-APP_DSN = os.getenv("APP_DSN", "postgresql://app:app@localhost:5433/postgres")
+APP_DSN = os.getenv("APP_DSN", "postgresql://app:app@127.0.0.1:5433/rag")
 
 
 @contextmanager

@@ -2,8 +2,6 @@
 import os
 import time
 
-os.environ.setdefault("JWT_SECRET", "test-secret-only-for-local-testing-0123456789")  # dev/test only
-
 import jwt
 from fastapi.testclient import TestClient
 
@@ -48,6 +46,17 @@ def main():
     # Granting a role you don't hold is refused by the database policy.
     r = client.post("/documents", json={**body, "allowed_roles": ["hr"]}, headers=auth)
     assert r.status_code == 403, r.text
+
+    # Blank text and characters Postgres cannot store are refused, not a server error.
+    assert client.post("/documents", json={**body, "text": "   "}, headers=auth).status_code == 422
+    assert client.post("/documents", json={**body, "text": "a\x00b"}, headers=auth).status_code == 422
+
+    # The document list follows the same rules as search.
+    def titles(tenant, user, roles):
+        r = client.get("/documents", headers={"Authorization": f"Bearer {token(tenant, user, roles)}"})
+        return {d["title"] for d in r.json()["documents"]}
+    assert titles(acme, acme_user, ["engineer"]) == {"acme eng doc", "runbook"}
+    assert titles(globex, globex_user, ["hr"]) == {"globex hr doc"}
 
     # Bad or missing tokens.
     assert client.post("/documents", json=body).status_code == 401

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company document search</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink:#16211f; --soft:#56635f; --line:#d3dbd8; --page:#fff; --side:#eef2f1; --who:#0b5d4e; --bad:#a1260d; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; color:var(--ink); background:var(--page);
+         font:17px/1.55 Seravek,"Gill Sans Nova",Ubuntu,Calibri,"DejaVu Sans",sans-serif; }
+  body[data-company=Globex] { --who:#1f4a9c; }
+  h1 { font-size:2rem; line-height:1.15; margin:0 0 .5rem; font-weight:600; }
+  h2 { font-size:1.15rem; margin:0 0 .5rem; font-weight:600; }
+  p { margin:0 0 1rem; max-width:62ch; }
+  .soft { color:var(--soft); }
+  .error { color:var(--bad); min-height:1.5em; margin:.5rem 0 0; }
+  label { display:block; margin-bottom:.75rem; }
+  input:not([type=checkbox]), textarea { display:block; width:100%; margin-top:.2rem; padding:.55rem .7rem; font:inherit;
+         color:inherit; background:#fff; border:1px solid #81908b; border-radius:4px; }
+  button { font:inherit; padding:.5rem 1rem; border:1px solid var(--who); border-radius:4px; background:#fff;
+         color:var(--who); cursor:pointer; }
+  button.main { background:var(--who); color:#fff; }
+  button:disabled { opacity:.55; cursor:progress; }
+  :focus-visible { outline:3px solid #e0a100; outline-offset:2px; }
+
+  #signin { max-width:60rem; margin:0 auto; padding:4rem 1.5rem; display:grid; gap:3rem; grid-template-columns:3fr 2fr; }
+  #people { display:grid; gap:.5rem; padding:0; margin:0; list-style:none; }
+  #people button { width:100%; text-align:left; border:0; border-left:6px solid; border-radius:0; background:var(--side);
+         color:var(--ink); padding:.6rem .9rem; }
+  #people button:hover { background:#e0e7e5; }
+
+  #who { background:var(--who); color:#fff; padding:.8rem 1.5rem; display:flex; flex-wrap:wrap; gap:.4rem 1rem; align-items:center; }
+  #who strong { font-size:1.2rem; }
+  #who label { margin:0 0 0 auto; display:flex; gap:.5rem; align-items:center; min-width:0; max-width:100%; white-space:nowrap; }
+  #who select { min-width:0; font:inherit; padding:.3rem .5rem; border-radius:4px; border:0; max-width:100%; }
+  #who button { border-color:#fff; background:transparent; color:#fff; padding:.25rem .8rem; }
+  #app { display:grid; grid-template-columns:19rem 1fr; min-height:calc(100vh - 4rem); }
+  aside { background:var(--side); padding:1.5rem; }
+  aside ul { list-style:none; margin:0 0 1.5rem; padding:0; }
+  aside li { padding:.35rem 0; border-bottom:1px solid var(--line); }
+  main { padding:1.5rem 2rem 4rem; max-width:52rem; min-width:0; }
+  .row { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.7rem; }
+  fieldset { border:0; padding:0; margin:0 0 .75rem; }
+  fieldset label { display:inline-flex; gap:.35rem; align-items:center; margin:0 .8rem 0 0; }
+
+  .entry { border-left:6px solid var(--by); padding:.1rem 0 .1rem 1.1rem; margin-top:2rem; overflow-wrap:anywhere; }
+  .entry h3 { margin:0; font-size:1.15rem; font-weight:600; }
+  .answer { white-space:pre-wrap; margin:.5rem 0; }
+  details { margin:.3rem 0; } summary { cursor:pointer; }
+  details p { margin:.3rem 0 .6rem 1.1rem; color:var(--soft); }
+  #audit { overflow-x:auto; margin-top:1.5rem; }
+  table { border-collapse:collapse; width:100%; }
+  th,td { text-align:left; padding:.4rem .8rem .4rem 0; border-bottom:1px solid var(--line); vertical-align:top; white-space:nowrap; }
+  td:nth-child(4) { white-space:normal; min-width:10rem; overflow-wrap:anywhere; }
+  @media (max-width:760px) {
+    #signin,#app { grid-template-columns:1fr; } #signin { padding:2rem 1.2rem; gap:2rem; }
+    aside { order:2; } main { padding:1.2rem; } #who label { margin-left:0; }
+  }
+</style>
+</head>
+<body>
+
+<div id="signin">
+  <section>
+    <h1>The same question gets a different answer, depending on who asks</h1>
+    <p>Two companies share this system. Each person can only search the documents their company and role allow,
+       and the database itself enforces that.</p>
+    <h2>Try a demo account</h2>
+    <ul id="people"></ul>
+  </section>
+  <form id="login">
+    <h2>Sign in</h2>
+    <label>Company <input name="company" autocomplete="organization" required></label>
+    <label>Email <input name="email" type="email" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="main">Sign in</button>
+    <p class="error" id="loginError" role="alert"></p>
+  </form>
+</div>
+
+<div id="inside" hidden>
+  <header id="who">
+    <strong id="whoName"></strong><span id="whoRoles"></span>
+    <label>Switch to <select id="switch"></select></label>
+    <button id="out">Sign out</button>
+  </header>
+  <div id="app">
+    <aside>
+      <h2>Documents you can see</h2>
+      <ul id="docs"></ul>
+      <h2>Add a document</h2>
+      <form id="add">
+        <label>Text file <input type="file" name="file" accept=".txt,.md,text/plain"></label>
+        <label>Title <input name="title" maxlength="500" required></label>
+        <label>Text <textarea name="text" rows="4" required></textarea></label>
+        <fieldset><legend>Who can see it</legend><span id="roles"></span></fieldset>
+        <button>Add document</button>
+        <p class="error" id="addError" role="status"></p>
+      </form>
+    </aside>
+    <main>
+      <form id="ask">
+        <label><span style="font-size:1.3rem;font-weight:600">Ask about your company's documents</span>
+          <input name="q" maxlength="2000" value="What are the salary bands?" required></label>
+        <div class="row">
+          <button class="main" value="ask">Ask</button>
+          <button value="search">Search passages only</button>
+          <button type="button" id="auditBtn">Show who searched what</button>
+        </div>
+        <p class="error" id="askError" role="alert"></p>
+      </form>
+      <section id="audit" hidden></section>
+      <div id="feed" aria-live="polite"></div>
+    </main>
+  </div>
+</div>
+
+<script>
+// Public demo accounts, created by app/setup.py.
+const DEMO = [["Acme","erin@acme.test","engineer"],["Acme","hana@acme.test","HR"],["Acme","ada@acme.test","admin, sees every role"],
+              ["Globex","gus@globex.test","engineer"],["Globex","gina@globex.test","admin and HR"]];
+const COLOR = { Acme:"#0b5d4e", Globex:"#1f4a9c" };
+const $ = id => document.getElementById(id);
+let me = null;  // kept in memory only, so closing the tab signs you out
+
+// All server and document text goes in through textContent, never as HTML.
+function el(tag, text, ...kids) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  e.append(...kids);
+  return e;
+}
+
+async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (me) headers.Authorization = "Bearer " + me.token;
+  let r;
+  try { r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) }); }
+  catch { throw new Error("Can't reach the server. Check that it is running."); }
+  const data = await r.json().catch(() => ({}));
+  if (r.ok) return data;
+  if (r.status === 401 && me) { signOut(); $("loginError").textContent = "Your session ended. Sign in again."; }
+  if (r.status === 502) throw new Error("The AI model isn't available. Start Ollama, or use “Search passages only”.");
+  throw new Error(typeof data.detail === "string" ? data.detail : "The server couldn't accept that. Check the text and try again.");
+}
+
+async function signIn(company, email, password) {
+  const next = await api("/login", { company, email, password });
+  me = next;
+  document.body.dataset.company = me.company;
+  $("whoName").textContent = me.email;
+  $("whoRoles").textContent = `${me.company}, ${me.roles.join(" + ")}`;
+  $("roles").replaceChildren(...me.roles.map((r, i) => {
+    const box = el("input"); box.type = "checkbox"; box.name = "role"; box.value = r; box.checked = i === 0;
+    return el("label", null, box, r);
+  }));
+  $("switch").replaceChildren(...(DEMO.some(d => d[1] === me.email) ? [] : [new Option(me.email, "")]),
+    ...DEMO.map((d, i) => new Option(`${d[1]} (${d[2]})`, i, false, d[1] === me.email)));
+  $("auditBtn").hidden = !me.roles.includes("admin");
+  $("audit").hidden = true;
+  $("askError").textContent = $("addError").textContent = $("loginError").textContent = "";
+  $("signin").hidden = true; $("inside").hidden = false;
+  await loadDocs();
+}
+
+function signOut() {
+  me = null; delete document.body.dataset.company;
+  $("feed").replaceChildren(); $("audit").replaceChildren(); $("docs").replaceChildren();
+  $("login").reset(); $("add").reset();
+  $("inside").hidden = true; $("signin").hidden = false;
+}
+
+async function loadDocs() {
+  const { documents } = await api("/documents");
+  $("docs").replaceChildren(...(documents.length
+    ? documents.map(d => el("li", d.title, el("div", "For " + d.allowed_roles.join(", "))))
+    : [el("li", "None yet. Add one below.")]));
+  $("docs").querySelectorAll("div").forEach(d => d.className = "soft");
+}
+
+const passage = (title, text) => el("details", null, el("summary", title), el("p", text));
+
+async function busy(form, error, work) {
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach(b => b.disabled = true); error.textContent = "";
+  try { await work(); } catch (e) { error.textContent = e.message; }
+  buttons.forEach(b => b.disabled = false);
+}
+
+$("people").append(...DEMO.map(([company, email, role]) => {
+  const b = el("button", null, el("strong", email), el("div", `${company}, ${role}`));
+  b.style.borderLeftColor = COLOR[company];
+  b.onclick = () => signIn(company, email, "demo").catch(e => $("loginError").textContent = e.message);
+  return el("li", null, b);
+}));
+$("login").onsubmit = e => { e.preventDefault(); const f = e.target;
+  busy(f, $("loginError"), () => signIn(f.company.value.trim(), f.email.value.trim(), f.password.value)); };
+$("switch").onchange = e => { const d = DEMO[e.target.value];
+  if (d) signIn(d[0], d[1], "demo").catch(err => $("askError").textContent = err.message); };
+$("out").onclick = signOut;
+
+$("ask").onsubmit = e => {
+  e.preventDefault();
+  const mode = e.submitter?.value || "ask", q = e.target.q.value, by = me;
+  busy(e.target, $("askError"), async () => {
+    const wait = el("p", mode === "ask" ? "Reading the documents and writing an answer…" : "Searching…"); wait.className = "soft";
+    $("feed").prepend(wait);
+    try {
+      const r = await api("/" + mode, mode === "ask" ? { question: q } : { query: q });
+      if (me !== by) return;  // someone else signed in while we waited
+      const head = el("p", `Asked by ${by.email} (${by.company}, ${by.roles.join(" + ")})`); head.className = "soft";
+      const entry = el("article", null, el("h3", q), head); entry.className = "entry";
+      entry.style.setProperty("--by", COLOR[by.company] || "#56635f");
+      if (mode === "ask") {
+        const a = el("p", r.answer); a.className = "answer"; entry.append(a);
+        entry.append(...r.citations.map(c => passage((c.number ? `[${c.number}] ` : "") + c.title, c.cited_text)));
+      } else {
+        entry.append(...(r.results.length ? r.results.map(c => passage(`${c.title} (match ${Math.round(c.score * 100)}%)`, c.content))
+                                          : [el("p", "No documents you can see match this.")]));
+      }
+      $("feed").prepend(entry);
+    } finally { wait.remove(); }
+  });
+};
+
+$("auditBtn").onclick = async () => {
+  if (!$("audit").hidden) { $("audit").hidden = true; return; }
+  try {
+    const { entries } = await api("/audit");
+    const rows = entries.map(x => el("tr", null, el("td", new Date(x.at).toLocaleString()), el("td", x.user),
+      el("td", x.action), el("td", x.query), el("td", String(x.chunk_ids.length))));
+    $("audit").replaceChildren(el("h2", `Searches at ${me.company}`), el("table", null,
+      el("thead", null, el("tr", null, ...["When", "Who", "Type", "Question", "Passages"].map(h => el("th", h)))), el("tbody", null, ...rows)));
+    $("audit").hidden = false;
+  } catch (e) { $("askError").textContent = e.message; }
+};
+
+$("add").file.onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  if (file.size > 2_000_000) { $("addError").textContent = "That file is over 2 MB. Choose a smaller one."; return; }
+  $("add").text.value = await file.text();
+  $("add").title.value ||= file.name.replace(/\.[^.]+$/, "");
+};
+$("add").onsubmit = e => {
+  e.preventDefault(); const f = e.target;
+  const roles = [...f.querySelectorAll("[name=role]:checked")].map(b => b.value);
+  if (!roles.length) { $("addError").textContent = "Choose at least one role that can see it."; return; }
+  busy(f, $("addError"), async () => {
+    await api("/documents", { title: f.title.value, text: f.text.value, allowed_roles: roles });
+    f.reset(); await loadDocs(); $("addError").textContent = "Document added.";
+  });
+};
+</script>
+</body>
+</html>
