@@ -5,7 +5,7 @@ import psycopg
 
 from app.db import scoped
 
-ADMIN_DSN = os.getenv("ADMIN_DSN", "postgresql://postgres:postgres@localhost:5433/postgres")
+ADMIN_DSN = os.getenv("ADMIN_DSN", "postgresql://postgres:postgres@127.0.0.1:5433/postgres")
 
 
 def seed():
@@ -48,7 +48,7 @@ def main():
     assert contents(acme, []) == set()
 
     # No tenant set on the connection => sees nothing (fail closed).
-    with psycopg.connect(os.getenv("APP_DSN", "postgresql://app:app@localhost:5433/postgres")) as c:
+    with psycopg.connect(os.getenv("APP_DSN", "postgresql://app:app@127.0.0.1:5433/postgres")) as c:
         assert c.execute("SELECT count(*) FROM chunks").fetchone()[0] == 0
 
     # Cannot write a row into another tenant.
@@ -59,15 +59,17 @@ def main():
 
     # Audit log: insert allowed, update/delete denied, other tenant's rows invisible.
     with scoped(acme, ["engineer"]) as c:
-        c.execute("INSERT INTO audit_log (tenant_id, user_id, query, chunk_ids) VALUES (%s, %s, 'q', '{}')",
+        c.execute("INSERT INTO audit_log (tenant_id, user_id, action, query, chunk_ids) VALUES (%s, %s, 'search', 'q', '{}')",
                   (acme, ids["acme"][1]))
     for sql in ("UPDATE audit_log SET query = 'tampered'", "DELETE FROM audit_log"):
         def tamper(sql=sql):
             with scoped(acme, ["engineer"]) as c:
                 c.execute(sql)
         assert denied(tamper), sql
-    with scoped(globex, ["engineer"]) as c:
-        assert c.execute("SELECT count(*) FROM audit_log").fetchone()[0] == 0
+    # Only the same tenant's admin can read the entry.
+    for tenant, roles, visible in ((acme, ["admin"], 1), (acme, ["engineer"], 0), (globex, ["admin"], 0)):
+        with scoped(tenant, roles) as c:
+            assert c.execute("SELECT count(*) FROM audit_log").fetchone()[0] == visible, (tenant, roles)
 
     print("isolation checks passed")
 
